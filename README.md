@@ -1,4 +1,49 @@
-# Final Project!
+# Mini Glade
+**Mini Glade** is a world building game inspired by [Tiny Glade](https://store.steampowered.com/app/2198150/Tiny_Glade/). It offers a compact, highly detailed environment where players can create castles, cottages, ruins, and a wide range of dioramas using a versatile set of procedural asset tools. Built on a foundation of raymarching and procedural generation, the game enables rich, intricate world creation with minimal effort, providing a seamless and rewarding building experience.
+### Motivation
+The motivation behind **Mini Glade** is to explore how procedural generation and raymarching can be integrated to efficiently create complex, modular environments. By leveraging SDF-based scene construction and procedural asset pipelines, the project demonstrates how procedural approaches can minimize manual modeling, enable rapid iteration, and foster creative experimentation in 3D world-building. Additionally, the project investigates the combination of raymarching with stylized toon shading techniques to achieve visually distinct and expressive rendering.
+### References
+- [Tiny Glade - Steam](https://store.steampowered.com/app/2198150/Tiny_Glade/)
+- [IQ's articles on raymarching and distance fields](https://iquilezles.org)
+- *To be continued...*
+## Project Specification
+### Goal
+The end goal of this project is to have a working demo for **Mini Glade**. This includes the following:
+- **Raymarching Engine**
+	- A solid raymarching engine, preferably with a BVH or some acceleration technique
+	- Some intermediate rendering qualities like shadows, ambient occlusion
+	- A stylized toon shader that will encompass the entire scene. This may either be a post-processing effect or embedded in the scene rendering itself
+- **Procedural Assets**
+	- A suite of procedural assets that can be translated, rotated, and scaled
+	- Each asset should mark each transformation as either *static* or *dynamic*
+		- *Static* indicates that performing that transformation will not alter the geometry of the object
+		- *Dynamic* indicates that performing that transformation may procedurally alter the geometry of the object
+	- A set of functions for combining SDFs (`smin`, `union`, etc)
+- **Polishing**
+	- Standard game UI
+	- World space 3D transformation and editing gizmos
+	- Selected item highlighting
+	- *[stretch goal]* Scene saving and loading
+### Technologies
+- Rust, `wgpu`
+- Choosing this so I can easily run on both WebGPU and native Vulkan
+- Potentially Houdini for procedural asset prototyping 
+### Timeline
+In total, I expect this project to take ~30 hours. This would mean spending around 2 hours a day on average.
+- **11/24**
+	- Complete the basic raymarching engine
+	- Have some procedural assets in (walls, trees, roofs)
+	- Have a suite of gizmos (be able to transform objects in 3D)
+- **12/1**
+	- Complete rendering features for raymarching engine
+	- Complete post processing effects
+	- Complete all procedural assets
+	- Complete UI
+	- Allocate a bit of time towards stretch goals
+
+---
+
+# Final Project Instructions
 
 This is it! The culmination of your procedural graphics experience this semester. For your final project, we'd like to give you the time and space to explore a topic of your choosing. You may choose any topic you please, so long as you vet the topic and scope with an instructor or TA. We've provided some suggestions below. The scope of your project should be roughly 1.5 homework assignments). To help structure your time, we're breaking down the project into 4 milestones:
 
