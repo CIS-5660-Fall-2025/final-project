@@ -1,117 +1,318 @@
-# Final Project!
+# GPU Terrain Amplification with Multi-Scale Erosion
 
-This is it! The culmination of your procedural graphics experience this semester. For your final project, we'd like to give you the time and space to explore a topic of your choosing. You may choose any topic you please, so long as you vet the topic and scope with an instructor or TA. We've provided some suggestions below. The scope of your project should be roughly 1.5 homework assignments). To help structure your time, we're breaking down the project into 4 milestones:
+University of Pennsylvania
 
-## Project planning: Design Doc (due 11/5)
-Before submitting your first milestone, _you must get your project idea and scope approved by Rachel, Adam or a TA._
+[Zixiao Wang](https://www.linkedin.com/in/zixiao-wang-826a5a255/), [Tianhong Zhou](https://www.linkedin.com/in/tianhong-zhou-b559aa159/)
 
-### Design Doc
-Start off by forking this repository. In your README, write a design doc to outline your project goals and implementation plan. It must include the following sections:
 
-#### Introduction
-- What motivates your project?
 
-#### Goal
-- What do you intend to achieve with this project?
 
-#### Inspiration/reference:
-- You must have some form of reference material for your final project. Your reference may be a research paper, a blog post, some artwork, a video, another class at Penn, etc.  
-- Include in your design doc links to and images of your reference material.
 
-#### Specification:
-- Outline the main features of your project.
 
-#### Techniques:
-- What are the main technical/algorithmic tools you’ll be using? Give an overview, citing specific papers/articles.
+### Overview
+High-resolution, hydrologically consistent terrains are expensive to author by hand and slow to simulate at full resolution. [Terrain Amplification using Multi-scale Erosion](https://hal.science/hal-04565030/document) (SIGGRAPH 2024) proposes a fast pipeline that amplifies a coarse DEM into a detailed terrain across scales while keeping drainage networks realistic. This project implements a fully GPU-accelerated reproduction of the amplification algorithm and extends it with material-aware erosion, real-time material painting, and full Unity Terrain integration.
 
-#### Design:
-- How will your program fit together? Make a simple free-body diagram illustrating the pieces.
+The system processes a low-resolution terrain (e.g., 256×256) and amplifies it to high resolution (2048×2048) by applying physically inspired erosion models across multiple scales:
+```
+T_{k+1} = D_k ∘ T_k ∘ E_k ∘ U_k (T_k)
+```
+We implemented all major algorithmic components as GPU compute kernels, coordinated by a multiscale pipeline controller.
 
-#### Timeline:
-- Create a week-by-week set of milestones for each person in your group. Make sure you explicitly outline what each group member's duties will be.
+![](img/multi_scale.png)
 
-Submit your Design doc as usual via pull request against this repository.
-## Milestone 1: Implementation part 1 (due 11/12)
-Begin implementing your engine! Don't worry too much about polish or parameter tuning -- this week is about getting together the bulk of your generator implemented. By the end of the week, even if your visuals are crude, the majority of your generator's functionality should be done.
 
-Put all your code in your forked repository.
+https://github.com/user-attachments/assets/8bb79ff4-cc33-4a12-ab28-be4d359beee9
 
-Submission: Add a new section to your README titled: Milestone #1, which should include
-- written description of progress on your project goals. If you haven't hit all your goals, what's giving you trouble?
-- Examples of your generators output so far
-We'll check your repository for updates. No need to create a new pull request.
-## Milestone 2: Implementation part 2 (due 11/24)
-We're over halfway there! This week should be about fixing bugs and extending the core of your generator. Make sure by the end of this week _your generator works and is feature complete._ Any core engine features that don't make it in this week should be cut! Don't worry if you haven't managed to exactly hit your goals. We're more interested in seeing proof of your development effort than knowing your planned everything perfectly. 
+### Project Structure
+```
+/Assets
+   /Shaders
+       Erosion.compute
+   /Scripts
+       GpuTerrainPipeline.cs
+       MaterialMapPainter.cs
+       GenerateBandMaterialMaps.cs
+       TerrainMaterialUtils.cs
+```
 
-Put all your code in your forked repository.
+### Core Pipeline
+Each level performs:
+  - Upsampling (Uk)
+  - Flow Routing
+    ```
+    [numthreads(8,8,1)]
+    void FlowRouting(uint2 id : SV_DispatchThreadID)
+    {
+        float h = _InHeightRT[id];
 
-Submission: Add a new section to your README titled: Milestone #3, which should include
-- written description of progress on your project goals. If you haven't hit all your goals, what did you have to cut and why? 
-- Detailed output from your generator, images, video, etc.
-We'll check your repository for updates. No need to create a new pull request.
+        float slopes[8];
+        float sum = 0;
 
-Come to class on the due date with a WORKING COPY of your project. We'll be spending time in class critiquing and reviewing your work so far.
+        for(int i=0; i<8; i++)
+        {
+            float nei = SampleHeight(id + next8[i]);
+            float s = max(0, h - nei);
+            slopes[i] = pow(s, _FlowP);
+            sum += slopes[i];
+        }
 
-## Final submission (due 12/1)
-Time to polish! Spen this last week of your project using your generator to produce beautiful output. Add textures, tune parameters, play with colors, play with camera animation. Take the feedback from class critques and use it to take your project to the next level.
+        float flow = 0;
+        for(int i=0; i<8; i++)
+            flow += slopes[i] / max(sum, 1e-5);
 
-Submission:
-- Push all your code / files to your repository
-- Come to class ready to present your finished project
-- Update your README with two sections 
-  - final results with images and a live demo if possible
-  - post mortem: how did your project go overall? Did you accomplish your goals? Did you have to pivot?
+        _OutStreamRT[id] = flow;
+    }
 
-## Topic Suggestions
+    ```
+  - Stream-Power Erosion (Ek)
+    ```
+    float drainage = _StreamRT[id];
+    float slope    = ComputeSlope(id);
 
-### Create a generator in Houdini
+    float e = pow(slope, n) * pow(drainage, m);
 
-### A CLASSIC 4K DEMO
-- In the spirit of the demo scene, create an animation that fits into a 4k executable that runs in real-time. Feel free to take inspiration from the many existing demos. Focus on efficiency and elegance in your implementation.
-- Example: 
-  - [cdak by Quite & orange](https://www.youtube.com/watch?v=RCh3Q08HMfs&list=PLA5E2FF8E143DA58C)
+    e = min(e, _MaxSlopeN * _MaxDrainM);
 
-### A RE-IMPLEMENTATION
-- Take an academic paper or other pre-existing project and implement it, or a portion of it.
-- Examples:
-  - [2D Wavefunction Collapse Pokémon Town](https://gurtd.github.io/566-final-project/)
-  - [3D Wavefunction Collapse Dungeon Generator](https://github.com/whaoran0718/3dDungeonGeneration)
-  - [Reaction Diffusion](https://github.com/charlesliwang/Reaction-Diffusion)
-  - [WebGL Erosion](https://github.com/LanLou123/Webgl-Erosion)
-  - [Particle Waterfall](https://github.com/chloele33/particle-waterfall)
-  - [Voxelized Bread](https://github.com/ChiantiYZY/566-final)
+    float dh = _ErosionDT * kE * e;
+    _OutHeightRT[id] = _InHeightRT[id] - dh;
+    ```
+  - Thermal Erosion (Tk)
+    ```
+    float s = ComputeSlopeMagnitude(id);
 
-### A FORGERY
-Taking inspiration from a particular natural phenomenon or distinctive set of visuals, implement a detailed, procedural recreation of that aesthetic. This includes modeling, texturing and object placement within your scene. Does not need to be real-time. Focus on detail and visual accuracy in your implementation.
-- Examples:
-  - [The Shrines](https://github.com/byumjin/The-Shrines)
-  - [Watercolor Shader](https://github.com/gracelgilbert/watercolor-stylization)
-  - [Sunset Beach](https://github.com/HanmingZhang/homework-final)
-  - [Sky Whales](https://github.com/WanruZhao/CIS566FinalProject)
-  - [Snail](https://www.shadertoy.com/view/ld3Gz2)
-  - [Journey](https://www.shadertoy.com/view/ldlcRf)
-  - [Big Hero 6 Wormhole](https://2.bp.blogspot.com/-R-6AN2cWjwg/VTyIzIQSQfI/AAAAAAAABLA/GC0yzzz4wHw/s1600/big-hero-6-disneyscreencaps.com-10092.jpg)
+    if(s > talus)
+    {
+        float amt = (s - talus) * _ThermalDT;
+        _TempRT[id] = _InHeightRT[id] - amt;
+    }
+    else
+        _TempRT[id] = _InHeightRT[id];
+    ```
+  - Sediment Deposition (Dk)
+    ```
+    float sediment = _SedimentRT[id];
+    float carry    = kC * streamPower;
 
-### A GAME LEVEL
-- Like generations of game makers before us, create a game which generates an navigable environment (eg. a roguelike dungeon, platforms) and some sort of goal or conflict (eg. enemy agents to avoid or items to collect). Aim to create an experience that will challenge players and vary noticeably in different playthroughs, whether that means procedural dungeon generation, careful resource management or an interesting AI model. Focus on designing a system that is capable of generating complex challenges and goals.
-- Examples:
-  - [Rhythm-based Mario Platformer](https://github.com/sgalban/platformer-gen-2D)
-  - [Pokémon Ice Puzzle Generator](https://github.com/jwang5675/Ice-Puzzle-Generator)
-  - [Abstract Exploratory Game](https://github.com/MauKMu/procedural-final-project)
-  - [Tiny Wings](https://github.com/irovira/TinyWings)
-  - Spore
-  - Dwarf Fortress
-  - Minecraft
-  - Rogue
+    if(sediment > carry)
+    {
+        float d = kD * (sediment - carry);
+        _OutHeightRT[id] += d;
+        _SedimentRT[id]  -= d;
+    }
+    ```
 
-### AN ANIMATED ENVIRONMENT / MUSIC VISUALIZER
-- Create an environment full of interactive procedural animation. The goal of this project is to create an environment that feels responsive and alive. Whether or not animations are musically-driven, sound should be an important component. Focus on user interactions, motion design and experimental interfaces.
-- Examples:
-  - [The Darkside](https://github.com/morganherrmann/thedarkside)
-  - [Music Visualizer](https://yuruwang.github.io/MusicVisualizer/)
-  - [Abstract Mesh Animation](https://github.com/mgriley/cis566_finalproj)
-  - [Panoramical](https://www.youtube.com/watch?v=gBTTMNFXHTk)
-  - [Bound](https://www.youtube.com/watch?v=aE37l6RvF-c)
+(Final level only)
+  - Retargeting
+    ```
+    for(int iter=0; iter < _RetargetIters; iter++)
+    {
+        float lap = Laplacian(_TempRT, id);
+        float e   = _OrigHeightRT[id] - _InHeightRT[id];
 
-### YOUR OWN PROPOSAL
-- You are of course welcome to propose your own topic . Regardless of what you choose, you and your team must research your topic and relevant techniques and come up with a detailed plan of execution. You will meet with some subset of the procedural staff before starting implementation for approval.
+        _TempRT[id] = lerp(_TempRT[id], e, _DiffusionLambda);
+    }
+    ```
+  - Multi-scale Breaching
+    ```
+    for(int pass=0; pass<3; pass++)
+    {
+        erosionCS.SetInt("_BlurPass", pass);
+        DispatchKernel(kBreach);
+    }
+    ```
+  - Post-processing
+
+Terrain readback and Unity Terrain update
+
+![](img/design.png)
+
+### Base Algorithm Reault
+
+
+![](img/m1_result.png)
+
+![](img/m1_resultTexture.png)
+
+### Material-Aware Extension
+
+Each terrain pixel is assigned a material via RGB channels:
+
+| Material | Channel | Behavior                                            |
+| -------- | ------- | --------------------------------------------------- |
+| Rock     | R       | Resistant, slow erosion, steep talus, sharp ridges  |
+| Soil     | G       | Highly erodible, deep channels, strong deposition   |
+| Snow/Ice | B       | Diffusive flow, broad smoothing, melt-like behavior |
+
+These influence:
+  - Stream-power coefficients (kE, n, m)
+  - Thermal talus angles
+  - Sediment creation (kC) / deposition strength (kD)
+  - Rainfall intensity
+
+Then later, the parameters/coefficients influence how kernel running:
+
+  - The flow-routing stage switches behavior based on dominant material:
+    - Snow: diffusion-like flow (smooth spreading & melt behavior)
+    - Soil: steepest-descent directional routing
+    - Rock: weighted multi-direction flow (paper default)
+
+  - Erosion uses blended material parameters (n, m, kE), producing distinct geomorphology per material:
+      - Rock: slow incision, resistant cliffs
+    - Soil: aggressive channel carving
+    - Snow/Ice: melt + soft erosion
+
+  - Thermal erosion also branches by material:
+    - Rock: unchanged (steep stable slopes)
+    - Snow: avalanche-like smoothing (wide diffusion kernel)
+    - Soil: talus-angle-based mass wasting
+
+  - For Deposition kernel, Material affects sediment transport capacity and deposition:
+    - Rock: removes sediment (impermeable)
+      - Soil: deposits efficiently, builds alluvial fans
+    - Snow: deposits into snowpack, thickening drifts
+
+### Example pictures
+
+![](img/mat.png)
+
+#### All Rock
+![](img/allrock.png)
+
+
+#### Rock & Soil
+![](img/rocksoil.png)
+
+#### Rock, Soil, & Snow
+![](img/rocksoilsnow.png)
+
+
+
+
+### Material map editor/brush extension
+
+#### MaterialMapPainter Summary
+
+**MaterialMapPainter** is an editor/runtime tool that lets the user paint material types directly in world space and automatically updates both the material map texture and Unity’s Terrain splatmaps.
+
+
+
+#### How it works internally
+
+##### Holds references to:
+- `GpuTerrainPipeline pipeline` – provides the `materialMaps` texture used by the compute shader.  
+- `Terrain targetTerrain` – Unity Terrain receiving splatmaps.
+
+
+
+#### For a brush stroke at a world position `worldPos`:
+
+1. **Convert world position → normalized terrain UV → texture coordinates `(px, py)`**  
+   Uses terrain bounds and texture resolution.
+
+2. **Compute a brush radius in pixels (`texRadius`)**  
+   Derived from the world-space brush radius `brushWorldRadius`.
+
+3. **Loop over pixels in a disk around `(px, py)` and write a solid color:**
+   - Rock = **red** `(1,0,0,1)`
+   - Soil = **green** `(0,1,0,1)`
+   - Snow = **blue** `(0,0,1,1)`
+
+4. **Call `tex.Apply()`**  
+   Uploads the updated material map texture to the GPU.
+
+
+
+#### After painting, `ApplyMaterialMapToTerrain()`:
+
+1. **Set `alphamapResolution`** to match the material map resolution.  
+2. **Call `SetupTerrainLayers()`**  
+   Creates three `TerrainLayer` objects (rock / soil / snow) via `TerrainMaterialUtils.CreateSolidColorLayer`.  
+3. **Convert material map RGB → splatmap weights**  
+   - Sample each pixel with `GetPixelBilinear(u, v)`  
+   - Normalize `(r, g, b)` so they sum to 1  
+   - Write into `alphas[y, x, 0..2]`
+4. **Call `terrainData.SetAlphamaps(0, 0, alphas)`**  
+   Writes the blended splatmap back to Unity Terrain for rendering.
+
+![](img/m2.gif)
+
+### Project Use Case Instruction
+
+#### Basic Scene Setup
+
+1. **Create or open a Unity scene with a Terrain**
+   - `GameObject → 3D Object → Terrain`
+
+2. **Add the `GpuTerrainPipeline` component**
+   - Create an empty GameObject named `GpuTerrainPipeline`
+   - Add the `GpuTerrainPipeline.cs` script
+
+3. **Assign references in the Inspector**
+   - **Terrain**
+     - `targetTerrain` → drag your Terrain object
+     - Set `terrainSizeXZ` (e.g., `10000`)
+     - Set `terrainMaxHeight` (e.g., `3000`)
+   - **Shader**
+     - `erosionCS` → assign ComputeShader generated from `Erosion.compute`
+   - **Input Heightmap**
+     - `inputHeight` → load a grayscale heightmap texture (e.g., 256×256)
+     - `baseResolution` → usually matches input resolution (e.g., `256`)
+   - **Material Map (optional)**
+     - Leave empty for basic tests, or assign later
+
+4. **Configure multiscale levels**
+   - Adjust the `levels` array (each has erosion/thermal/deposition steps)
+   - Example:
+     - Level 0 → 200 / 200 / 200  
+     - Level 1 → 200 / 200 / 200  
+     - Level 2 → 200 / 200 / 200  
+
+
+#### Running the Pipeline — Generate Terrain
+
+1. Select the GameObject with `GpuTerrainPipeline`
+2. Open the component’s context menu → click **“Generate Terrain”**
+3. The Terrain in the Scene view should now show a **fully eroded, multi-scale amplified landscape**.
+
+
+#### Material-Aware Erosion
+
+##### Use the procedural generator
+
+1. Create another empty GameObject → add **`GenerateBandMaterialMaps`**
+2. In the Inspector:
+   - Set `pipeline` → your `GpuTerrainPipeline` object
+   - Set width/height (e.g., `256`)
+3. From the component menu, click **“Generate Band Material Maps”**
+4. Re-run **Generate Terrain**
+
+You should now see:
+- Rock outer ring (red) holding steep ridges  
+- Soil mid ring (green) carving deep valleys  
+- Snow inner region (blue) smoothing out diffusively  
+
+This confirms the material-aware kernels are working.
+
+
+#### Painting Your Own Material Map
+
+1. Create a GameObject → add **`MaterialMapPainter`**
+2. Assign:
+   - `pipeline`
+   - `targetTerrain`
+   - Set:
+     - `brushWorldRadius` (e.g., 50)
+     - `brushStrength`
+     - Choose `channel` (Rock / Soil / Snow)
+3. Call `PaintAtWorldPos(Vector3 worldPos)` from:
+   - A custom tool  
+   - Scene view editor script  
+   - A runtime click handler
+
+4. After painting:
+   - Call `ApplyMaterialMapToTerrain()` to update splatmaps
+5. Re-run **Generate Terrain**  
+   - Erosion will now respond to your painted material regions.
+
+
+

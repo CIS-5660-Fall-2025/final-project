@@ -1,0 +1,893 @@
+﻿// Each #kernel tells which function to compile; you can have many kernels
+#pragma kernel CopyFromTexture
+#pragma kernel Upsample2x
+#pragma kernel FlowRouting
+#pragma kernel ErosionStep
+#pragma kernel ThermalStep
+#pragma kernel DepositStep
+#pragma kernel Retargeting
+#pragma kernel Breaching
+#pragma kernel ClearRT
+#pragma kernel PostProcess
+
+// Create a RenderTexture with enableRandomWrite flag and set it
+// with cs.SetTexture
+uniform float _CellSize = 1.0;
+uniform uint _Width;
+uniform uint _Height;
+uniform float _MaxHeight;
+
+Texture2D<float> _InHeightTex;
+Texture2D<float> _InHeightRT;
+RWTexture2D<float> _OutHeightRT;
+RWTexture2D<float> _StreamRT;
+RWTexture2D<float> _OutStreamRT;
+RWTexture2D<float> _TempRT;
+RWTexture2D<float> _SedimentRT;
+RWTexture2D<float> _RTToClear;
+Texture2D<float> _OrigHeightRT;
+RWTexture2D<float> _SnowRT;
+Texture2D<float4> _MaterialTex; // R=rock, G=soil, B=snow, A unused
+Texture2D<float4> _InLowResHeightRT;
+
+// Per-material LUTs; xyz are used, w ignored
+uniform float4 _Mat_n; // slope exponent n   (rock, soil, snow)
+uniform float4 _Mat_m; // drainage exponent m
+uniform float4 _Mat_kE; // erosion coeff k_e
+uniform float4 _Mat_talusDeg; // talus angle in degrees
+uniform float4 _Mat_kC; // sediment creation coeff
+uniform float4 _Mat_kD; // deposition strength multiplier
+uniform float4 _Mat_rain;
+
+
+static const int2 next8[8] =
+{
+    int2(0, 1), int2(1, 1), int2(1, 0), int2(1, -1),
+    int2(0, -1), int2(-1, -1), int2(-1, 0), int2(-1, 1)
+};
+
+uniform float _RainIntensity = 2.6;
+
+uniform float _FlowP = 1.3;
+uniform float _ErosionDT = 1.0;
+
+static const float orthoDist = 1.0;
+static const float diagonalDist = 1.4142;
+
+uniform float _Talus = 30.0;
+uniform float _ThermalDT = 1.0;
+
+uniform float _DepositionStrength = 1.0;
+
+float _A0;
+int _RetargetIters;
+float _DiffusionLambda;
+
+static const int2 N4[4] = { int2(1, 0), int2(-1, 0), int2(0, 1), int2(0, -1) };
+
+int _BreachIters;
+float _CarveEps;
+int _Radius;
+int _BlurPass;
+int _ScaleSoil;
+float _ResolutionScaleFactor;
+
+SamplerState sampLinearClamp
+{
+    Filter = MIN_MAG_MIP_LINEAR;
+    AddressU = Clamp;
+    AddressV = Clamp;
+};
+
+[numthreads(8, 8, 1)]
+void CopyFromTexture(uint3 id : SV_DispatchThreadID)
+{
+    uint2 uv = id.xy;
+    float h = _InHeightTex.Load(int3(uv, 0));
+    _OutHeightRT[uv] = h;
+}
+
+float CubicCatmullRom(float A, float B, float C, float D, float t)
+{
+    float a0 = -0.5 * A + 1.5 * B - 1.5 * C + 0.5 * D;
+    float a1 = 1.0 * A - 2.5 * B + 2.0 * C - 0.5 * D;
+    float a2 = -0.5 * A + 0.5 * C;
+    float a3 = B;
+
+    return ((a0 * t + a1) * t + a2) * t + a3;
+}
+
+float SampleHeightClamped(int x, int y, uint w, uint h)
+{
+    x = clamp(x, 0, (int) w - 1);
+    y = clamp(y, 0, (int) h - 1);
+    return _InHeightRT.Load(int3(x, y, 0)) * _MaxHeight;
+
+}
+
+[numthreads(8, 8, 1)]
+void Upsample2x(uint3 id : SV_DispatchThreadID)
+{
+    uint2 dstXY = id.xy;
+    
+    uint dstW, dstH;
+    _OutHeightRT.GetDimensions(dstW, dstH);
+    if (dstXY.x >= dstW || dstXY.y >= dstH)
+        return;
+    
+    uint srcW, srcH;
+    _InHeightRT.GetDimensions(srcW, srcH);
+
+    float2 srcSize = float2(srcW, srcH);
+    float2 dstSize = float2(dstW, dstH);
+    float2 dstIdx = float2(dstXY);
+    
+    float2 srcIdx = dstIdx * (srcSize - 1.0) / (dstSize - 1.0);
+
+    float2 srcFloor = floor(srcIdx);
+    float2 t = srcIdx - srcFloor; 
+
+    int ix = (int) srcFloor.x;
+    int iy = (int) srcFloor.y;
+    
+    float rowVal[4];
+
+    for (int j = -1; j <= 2; ++j)
+    {
+        int y = iy + j;
+
+        float v0 = SampleHeightClamped(ix - 1, y, srcW, srcH);
+        float v1 = SampleHeightClamped(ix, y, srcW, srcH);
+        float v2 = SampleHeightClamped(ix + 1, y, srcW, srcH);
+        float v3 = SampleHeightClamped(ix + 2, y, srcW, srcH);
+
+        rowVal[j + 1] = CubicCatmullRom(v0, v1, v2, v3, t.x);
+    }
+    
+    float h = CubicCatmullRom(rowVal[0], rowVal[1], rowVal[2], rowVal[3], t.y);
+
+    _OutHeightRT[dstXY] = h / _MaxHeight;
+}
+
+bool IsInBounds(int2 p)
+{
+    return p.x >= 0 && p.x < (int) _Width && p.y >= 0 && p.y < (int) _Height;
+}
+
+float GetSediment(int2 p)
+{
+    if (!IsInBounds(p))
+        return 0.0;
+    return _SedimentRT[p];
+}
+
+int2 GetClampedCoord(int2 p)
+{
+    p.x = clamp(p.x, 0, (int) _Width - 1);
+    p.y = clamp(p.y, 0, (int) _Height - 1);
+    return p;
+}
+
+float GetDistance(int2 a, int2 b)
+{
+    int2 delta = a - b;
+    if (delta.x == 0 || delta.y == 0)
+        return orthoDist;
+    return diagonalDist;
+}
+
+float GetHeight(int2 p)
+{
+    p = GetClampedCoord(p);
+    return _InHeightRT[p] * _MaxHeight;
+}
+
+float GetSlope(int2 p, int2 q)  
+{
+    if (!IsInBounds(p) || !IsInBounds(q) || (p.x == q.x && p.y == q.y))
+        return 0.0;
+    float dh = GetHeight(q) - GetHeight(p); 
+    float dist = GetDistance(p, q);
+    return dh / dist;
+}
+
+void GetFlowWeights(int2 p, out float weights[8])
+{
+    float sumW = 0.0;
+    for (int i = 0; i < 8; i++)
+    {
+        int2 q = p + next8[i];
+        float s = GetSlope(q, p); 
+        if (s > 0.0)
+        {
+            weights[i] = pow(s, _FlowP);
+            sumW += weights[i];
+        }
+        else
+        {
+            weights[i] = 0.0;
+        }
+    }
+    if (sumW < 1e-5)
+        sumW = 1.0;
+    for (int i = 0; i < 8; i++)
+        weights[i] /= sumW;
+}
+
+float GetStream(int2 p)
+{
+    if (!IsInBounds(p))
+        return 0.0;
+    return _StreamRT[p];
+}
+
+float ComputeIncomingFlow(int2 p)
+{
+    float totalFlow = 0.0;
+    
+    for (int i = 0; i < 8; i++)
+    {
+        int2 q = p + next8[i];
+        if (!IsInBounds(q))
+            continue;
+        
+        float weights[8];
+        GetFlowWeights(q, weights);
+        
+        int oppositeDir = (i + 4) % 8;
+        if (weights[oppositeDir] > 0.0)
+        {
+            totalFlow += weights[oppositeDir] * GetStream(q);
+        }
+    }
+    
+    return totalFlow;
+}
+
+float3 SampleMaterialWeights(int2 p)
+{
+    
+    float2 uv = (float2(p) + 0.5) / float2((float)_Width, (float)_Height);
+
+    float4 rgba = _MaterialTex.SampleLevel(sampLinearClamp, uv, 0);
+
+    float3 w3 = max(rgba.xyz, 0.0);
+    float sum = w3.x + w3.y + w3.z;
+
+    if (sum < 1e-6)
+        return float3(1,0,0);
+
+    return w3 / sum;
+}
+
+
+void GetMaterialParams(int2 p,
+                       out float n, out float m, out float kE,
+                       out float talusDeg, out float kC, out float kD, out float rain)
+{
+    float3 w = SampleMaterialWeights(p);
+
+    n = dot(w, _Mat_n.xyz);
+    m = dot(w, _Mat_m.xyz);
+    kE = dot(w, _Mat_kE.xyz);
+    talusDeg = dot(w, _Mat_talusDeg.xyz);
+    kC = dot(w, _Mat_kC.xyz);
+    kD = dot(w, _Mat_kD.xyz);
+    rain = dot(w, _Mat_rain.xyz);
+}
+
+float GetCombinedHeight(int2 p)
+{
+    p = GetClampedCoord(p);
+    float h01 = _InHeightRT[p];
+    float snow = _SnowRT[p];
+    return h01 * _MaxHeight; 
+}
+
+int2 GetSteepestNeighbor(int2 p)
+{
+    int2 best = int2(0, 0);
+    float bestS = 0.0;
+    for (int i = 0; i < 8; i++)
+    {
+        int2 q = p + next8[i];
+        float s = GetSlope(q, p); 
+        if (s > bestS)
+        {
+            bestS = s;
+            best = next8[i];
+        }
+    }
+    return best;
+}
+
+[numthreads(8, 8, 1)]
+void FlowRouting(uint3 id : SV_DispatchThreadID)
+{
+    int2 pos = int2(id.xy);
+    if (!IsInBounds(pos))
+        return;
+
+    // Material weights: rock / soil / snow
+    float3 matW = SampleMaterialWeights(pos);
+    float wRock = matW.x;
+    float wSoil = matW.y;
+    float wSnow = matW.z;
+
+    float baseRain = _CellSize * _CellSize * _RainIntensity;
+
+    // ---- Snow: diffusion-like flow ----
+    if (wSnow > max(wRock, wSoil))
+    {
+        float self = GetStream(pos);
+        float sum = 0.0;
+        float cnt = 0.0;
+        [unroll]
+        for (int i = 0; i < 8; ++i)
+        {
+            int2 q = pos + next8[i];
+            if (!IsInBounds(q))
+                continue;
+            sum += GetStream(q);
+            cnt += 1.0;
+        }
+        float neighAvg = (cnt > 0.0) ? (sum / cnt) : self;
+        float newStream = baseRain + lerp(self, neighAvg, 0.8) * 0.3 + ComputeIncomingFlow(pos) * 0.3;
+        _OutStreamRT[pos] = newStream;
+        return;
+    }
+
+    // ---- Soil: steepest dir flow ----
+    if (wSoil > wRock)
+    {
+        int2 d = GetSteepestNeighbor(pos);
+        int2 src = pos + d;
+        float upstream = GetStream(src);
+        float stream = baseRain + ComputeIncomingFlow(pos) - upstream * 5.0;
+        _OutStreamRT[pos] = stream;
+        return;
+    }
+    
+    // ---- Rock: weighted multi-direction routing ----
+    float streamRock = baseRain + ComputeIncomingFlow(pos);
+    _OutStreamRT[pos] = streamRock;
+}
+
+
+[numthreads(8, 8, 1)]
+void ErosionStep(uint3 id : SV_DispatchThreadID)
+{
+    int2 pos = int2(id.xy);
+    if (!IsInBounds(pos))
+        return;
+
+    float3 matW = SampleMaterialWeights(pos);
+    float wRock = matW.x;
+    float wSoil = matW.y;
+    float wSnow = matW.z;
+
+    float n, m, kE, talusDeg, kC, kD, rain;
+    GetMaterialParams(pos, n, m, kE, talusDeg, kC, kD, rain);
+
+    float combinedH = GetCombinedHeight(pos);
+    float snow = _SnowRT[pos];
+    float baseH = combinedH - snow;
+    float stream = GetStream(pos);
+
+    int2 dir = GetSteepestNeighbor(pos);
+    int2 receiver = pos + dir;
+
+    float receiverH = IsInBounds(receiver) ? GetCombinedHeight(receiver) : combinedH;
+    float slopeAbs = abs(GetSlope(receiver, pos));
+    
+    float streamPower = pow(max(stream, 0.0), m) * clamp(pow(slopeAbs, n), 0.0, 1.0);
+    streamPower = clamp(streamPower, 0.0, 10000.0);
+    streamPower *= kE * _ErosionDT;
+
+    // ---- Snow: melt ----
+    if (wSnow > max(wRock, wSoil))
+    {
+        // stream larger, melt faster
+        float meltRate = kE * pow(max(stream, 0.0), m) * _ErosionDT; // melt model
+        meltRate = min(meltRate, snow);
+
+        snow -= meltRate;
+        baseH += meltRate - streamPower;
+
+        float newCombined = baseH + snow;
+        _SnowRT[pos] = snow;
+        _OutHeightRT[pos] = newCombined / _MaxHeight;
+        return;
+    }
+
+    // ---- Rock / Soil：classic stream-power erosion ----
+    {
+        baseH = baseH - streamPower;
+        baseH = max(baseH, receiverH - snow);
+
+        float newCombined = baseH + snow;
+        _SnowRT[pos] = snow;
+        _OutHeightRT[pos] = newCombined / _MaxHeight;
+        return;
+    }
+}
+
+[numthreads(8, 8, 1)]
+void ThermalStep(uint3 id : SV_DispatchThreadID)
+{
+    const int2 p = int2(id.xy);
+    if (!IsInBounds(p))
+        return;
+
+    float3 matW = SampleMaterialWeights(p);
+    float wRock = matW.x;
+    float wSoil = matW.y;
+    float wSnow = matW.z;
+
+    float n, m, kE, talusDeg, kC, kD, rain;
+    GetMaterialParams(p, n, m, kE, talusDeg, kC, kD, rain);
+
+    float combinedH = GetCombinedHeight(p);
+    float snow = _SnowRT[p];
+    float baseH = combinedH - snow;
+
+    // ---- Rock ----
+    if (wRock > max(wSoil, wSnow))
+    {
+        _TempRT[p] = (baseH + snow) / _MaxHeight;
+        return;
+    }
+
+    // ---- Snow：strong avalanche smoothing ----
+    if (wSnow > wSoil)
+    {
+        float sum = 0.0;
+        float cnt = 0.0;
+        const int R = 2;
+        for (int dy = -R; dy <= R; ++dy)
+        {
+            for (int dx = -R; dx <= R; ++dx)
+            {
+                int2 q = p + int2(dx, dy);
+                if (!IsInBounds(q))
+                    continue;
+                sum += GetCombinedHeight(q);
+                cnt += 1.0;
+            }
+        }
+        float avg = (cnt > 0.0) ? (sum / cnt) : combinedH;
+
+        float newCombined = lerp(combinedH, avg, 0.01 * _ThermalDT);
+        _TempRT[p] = newCombined / _MaxHeight;
+        return;
+    }
+
+    // ---- Soil：mass-wasting based on talus ----
+    {
+        const float dOrtho = _CellSize;
+        const float dDiag = _CellSize * 1.41421356;
+        const float hp = baseH;
+
+        float talusRad = radians(talusDeg);
+        float s0 = tan(talusRad);
+
+        int alpha = 0;
+        int beta = 0;
+
+        [unroll]
+        for (int k = 0; k < 8; ++k)
+        {
+            int2 q = p + next8[k];
+            if (!IsInBounds(q))
+                continue;
+
+            float hq = GetCombinedHeight(q);
+            float d = (next8[k].x == 0 || next8[k].y == 0) ? dOrtho : dDiag;
+            float sp_to_q = (hp - hq) / d;
+
+            if (sp_to_q > s0)
+                alpha++;
+            if (sp_to_q < -s0)
+                beta++;
+        }
+
+        const float kThermal = 0.02;
+        float hpNew = hp + _ThermalDT * kThermal * float(beta - alpha) * 0.4;
+
+        float newCombined = hpNew + snow;
+        _TempRT[p] = newCombined / _MaxHeight;
+    }
+}
+
+bool CheckPit(int2 p)
+{
+    for (int i = 0; i < 8; i++)
+    {
+        int2 q = p + next8[i];
+        if (!IsInBounds(q))
+            continue;
+        float slope = GetSlope(q, p);
+        if (slope > 0.0)
+            return false;
+    }
+    return true;
+}
+
+[numthreads(8, 8, 1)]
+void DepositStep(uint3 id : SV_DispatchThreadID)
+{
+    int2 pos = int2(id.xy);
+    if (!IsInBounds(pos))
+        return;
+
+    float3 matW = SampleMaterialWeights(pos);
+    float wRock = matW.x;
+    float wSoil = matW.y;
+    float wSnow = matW.z;
+
+    float n, m, kE, talusDeg, kC, kD, rain;
+    GetMaterialParams(pos, n, m, kE, talusDeg, kC, kD, rain);
+
+    float combinedH = GetCombinedHeight(pos);
+    float snow = _SnowRT[pos];
+    float baseH = combinedH - snow;
+
+    float stream = GetStream(pos);
+    float sediment = GetSediment(pos);
+
+    // ---- Rock ----
+    if (wRock > max(wSoil, wSnow))
+    {
+        sediment = 0.0;
+    }
+
+    // ---- Soil & Snow ---- share incoming weighted sediment
+    float incomingSediment = 0.0;
+    for (int i = 0; i < 8; ++i)
+    {
+        int2 q = pos + next8[i];
+        if (!IsInBounds(q))
+            continue;
+
+        float weights[8];
+        GetFlowWeights(q, weights);
+        int opposite = (i + 4) % 8;
+
+        if (weights[opposite] > 0.0)
+            incomingSediment += weights[opposite] * GetSediment(q);
+    }
+    sediment += incomingSediment;
+
+    // recompute slope & capacity
+    int2 dir = GetSteepestNeighbor(pos);
+    int2 receiver = pos + dir;
+    float steepestSlope = IsInBounds(receiver) ? GetSlope(receiver, pos) : 0.0;
+
+    float speed = clamp(pow(steepestSlope, 2.0), 0.0, 1.0);
+    float streamCapacity = pow(max(stream, 0.0), 0.3) * speed;
+
+    float effKD = _DepositionStrength * kD;
+
+    // ---- Snow：edit snow level ----
+    if (wSnow > max(wRock, wSoil))
+    {
+        if (effKD * sediment > streamCapacity)
+        {
+            float depositAmount = min(sediment, (effKD * sediment - streamCapacity) * 0.1);
+            snow += depositAmount;
+            sediment = max(0.0, sediment - depositAmount);
+        }
+
+        _SnowRT[pos] = snow;
+        float newCombined = baseH + snow;
+        _OutHeightRT[pos] = newCombined / _MaxHeight;
+        _SedimentRT[pos] = sediment;
+        return;
+    }
+
+    // ---- Soil ----
+    if (wSoil > wRock)
+    {
+        if (!CheckPit(pos))
+        {
+            sediment *= 0.3;
+        }
+
+        if (effKD * sediment > streamCapacity)
+        {
+            float depositAmount = min(sediment, (effKD * sediment - streamCapacity) * 0.1);
+            
+            float receiverH = IsInBounds(receiver) ? GetCombinedHeight(receiver) : combinedH;
+            if (receiverH > combinedH)
+            {
+                baseH += depositAmount;
+                sediment = max(0.0, sediment - depositAmount);
+            }
+        }
+
+        sediment += kC * streamCapacity;
+
+        float newCombined = baseH + snow;
+        _SnowRT[pos] = snow;
+        _OutHeightRT[pos] = newCombined / _MaxHeight;
+        _SedimentRT[pos] = sediment;
+        return;
+    }
+
+    // ---- Rock fallback ----
+    {
+        float newCombined = baseH + snow;
+        _SnowRT[pos] = snow;
+        _OutHeightRT[pos] = newCombined / _MaxHeight;
+        _SedimentRT[pos] = sediment;
+    }
+}
+
+[numthreads(8, 8, 1)]
+void Retargeting(uint3 id : SV_DispatchThreadID)
+{
+    const int2 p = int2(id.xy);
+    if (!IsInBounds(p))
+        return;
+
+    const float hA = _InHeightRT[p];
+    const float h0 = _OrigHeightRT[p];
+    const float a = _StreamRT[p];
+
+    const bool isConstraint = (a < _A0); 
+    const float delta = h0 - hA; 
+    
+    float Et = isConstraint ? delta : 0.0;
+
+    [loop]
+    for (int it = 0; it < _RetargetIters; ++it)
+    {
+        if (isConstraint)
+        {
+            Et = delta;
+            continue;
+        }
+
+        float lap = 0.0;
+        float center = Et;
+
+        float sumN = 0.0;
+        int countN = 0;
+        [unroll]
+        for (int k = 0; k < 4; ++k)
+        {
+            int2 q = p + N4[k];
+            if (!IsInBounds(q))
+                continue;
+
+            const float aN = _StreamRT[q];
+            const bool mN = (aN < _A0);
+            const float hAN = _InHeightRT[q];
+            const float h0N = _OrigHeightRT[q];
+            const float dN = h0N - hAN;
+
+            float EtN = mN ? dN : Et; 
+            sumN += EtN;
+            countN++;
+        }
+        if (countN > 0)
+        {
+            lap = (sumN - countN * center);
+        }
+
+        float EtNext = center + _DiffusionLambda * lap;
+        Et = EtNext;
+    }
+
+    _TempRT[p] = hA + Et;
+}
+
+[numthreads(8, 8, 1)]
+void Breaching(uint3 id : SV_DispatchThreadID)
+{
+    int2 p = int2(id.xy);
+    if (!IsInBounds(p))
+        return;
+
+    float h = _InHeightRT[p];
+    float hFill = h;
+
+
+    [loop]
+    for (int it = 0; it < _BreachIters; ++it)
+    {
+        float minNbr = 1e30;
+        [unroll]
+        for (int k = 0; k < 8; ++k)
+        {
+            int2 q = p + next8[k];
+            if (!IsInBounds(q))
+                continue;
+            float hq = _InHeightRT[q]; 
+            minNbr = min(minNbr, hq);
+        }
+
+        float target = minNbr - _CarveEps;
+        if (hFill < target)
+            hFill = target;
+    }
+
+    float hB = hFill;
+
+    float delta = max(0.0, h - hB);
+
+    if (_BlurPass == 0)
+    {
+
+        int r = _Radius;
+        float sum = 0.0;
+        int cnt = 0;
+        [loop]
+        for (int dx = -r; dx <= r; ++dx)
+        {
+            int2 q = p + int2(dx, 0);
+            if (!IsInBounds(q))
+                continue;
+
+            float hq = _InHeightRT[q];
+            float hFq = hq;
+            [unroll]
+            for (int it = 0; it < 2; ++it) 
+            {
+                float mn = 1e30;
+                [unroll]
+                for (int k = 0; k < 8; ++k)
+                {
+                    int2 t = q + next8[k];
+                    if (!IsInBounds(t))
+                        continue;
+                    mn = min(mn, _InHeightRT[t]);
+                }
+                float tgt = mn - _CarveEps;
+                if (hFq < tgt)
+                    hFq = tgt;
+            }
+            float d = max(0.0, hq - hFq);
+            sum += d;
+            cnt++;
+        }
+        _TempRT[p] = (cnt > 0) ? (sum / cnt) : delta;
+        return;
+    }
+    else if (_BlurPass == 1)
+    {
+        int r = _Radius;
+        float sum = 0.0;
+        int cnt = 0;
+        [loop]
+        for (int dy = -r; dy <= r; ++dy)
+        {
+            int2 q = p + int2(0, dy);
+            if (!IsInBounds(q))
+                continue;
+            sum += _TempRT[q];
+            cnt++;
+        }
+        _TempRT[p] = (cnt > 0) ? (sum / cnt) : _TempRT[p];
+        return;
+    }
+    else 
+    {
+        float dBlur = _TempRT[p];
+        _TempRT[p] = h - dBlur;
+        return;
+    }
+}
+
+[numthreads(8, 8, 1)]
+void ClearRT(uint3 id : SV_DispatchThreadID)
+{
+    uint2 pos = id.xy;
+    if (pos.x >= _Width || pos.y >= _Height)
+        return;
+    _RTToClear[pos] = 0.0;
+}
+
+int GetDominantMaterial(float3 w)
+{
+    if (w.x >= w.y && w.x >= w.z)
+        return 0;
+    if (w.y >= w.z)
+        return 1; 
+    return 2;
+}
+
+[numthreads(8, 8, 1)]
+void PostProcess(uint3 id : SV_DispatchThreadID)
+{
+    int2 p = int2(id.xy);
+    if (p.x >= (int) _Width || p.y >= (int) _Height)
+        return;
+    
+    int BASE_RADIUS = 5;
+    float MAX_SIGMA_RATIO = (float) BASE_RADIUS / 2.0;
+    
+    int currentMaxRadius = (int) ceil((float) BASE_RADIUS / _ResolutionScaleFactor);
+    currentMaxRadius = max(1, currentMaxRadius);
+    
+    float maxSigmaBase = (float) BASE_RADIUS / MAX_SIGMA_RATIO;
+    float maxSigma = max(0.1, maxSigmaBase / _ResolutionScaleFactor);
+    
+    float hOriginalRaw = _InHeightRT[p];
+    float3 wCenter = SampleMaterialWeights(p);
+    
+    float w_rock = wCenter.x;
+    float k_rock = (_ScaleSoil == 0) ? 0.84 : 1.0;
+    float rockScale = lerp(1.0, k_rock, w_rock);
+    
+    float w_soil = wCenter.y;
+    float k_soil = (_ScaleSoil == 0) ? 0.95 : 1.0;
+    float soilScale = lerp(1.0, k_soil, w_soil);
+    
+    float w_snow = wCenter.z;
+    float k_snow = (_ScaleSoil == 0) ? 1.0 : 1.0;
+    float snowScale = lerp(1.0, k_snow, w_snow);
+
+    float combinedScale = rockScale * soilScale * snowScale;
+    float hCenterScaled = hOriginalRaw * combinedScale;
+    
+    int probeDist = currentMaxRadius;
+    float totalDiff = 0;
+    
+    int2 offsets[4] = { int2(probeDist, 0), int2(-probeDist, 0), int2(0, probeDist), int2(0, -probeDist) };
+    
+    for (int k = 0; k < 4; k++)
+    {
+        int2 probePos = clamp(p + offsets[k], int2(0, 0), int2(_Width - 1, _Height - 1));
+        float3 wProbe = SampleMaterialWeights(probePos);
+        totalDiff += distance(wCenter, wProbe);
+    }
+    
+    float edgeIntensity = saturate(totalDiff * 2.0);
+    
+    edgeIntensity = smoothstep(0.05, 1.0, edgeIntensity);
+    
+    float minSigma = 0.15; 
+    
+    float currentSigma = lerp(minSigma, maxSigma, edgeIntensity);
+    
+    if (currentSigma < 0.2)
+    {
+        _OutHeightRT[p] = saturate(hCenterScaled);
+        return;
+    }
+
+    float twoSigmaSq = 2.0 * currentSigma * currentSigma;
+
+    int radius = currentMaxRadius;
+    
+    float hSum = 0;
+    float weightSum = 0;
+    
+    for (int y = -radius; y <= radius; y++)
+    {
+        for (int x = -radius; x <= radius; x++)
+        {
+            float distSq = float(x * x + y * y);
+            
+            float weight = exp(-distSq / twoSigmaSq);
+            
+            int2 neighborPos = clamp(p + int2(x, y), int2(0, 0), int2(_Width - 1, _Height - 1));
+            
+            float hNeighborRaw = _InHeightRT[neighborPos];
+            float3 wNeighbor = SampleMaterialWeights(neighborPos);
+            
+            float n_rockScale = lerp(1.0, k_rock, wNeighbor.x);
+            float n_soilScale = lerp(1.0, k_soil, wNeighbor.y);
+            float n_snowScale = lerp(1.0, k_snow, wNeighbor.z);
+            float hNeighborScaled = hNeighborRaw * n_rockScale * n_soilScale * n_snowScale;
+            
+            hSum += hNeighborScaled * weight;
+            weightSum += weight;
+        }
+    }
+
+    float hFinal = hSum / weightSum;
+    
+    _OutHeightRT[p] = saturate(hFinal);
+}
