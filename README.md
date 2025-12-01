@@ -64,5 +64,13 @@ However, there's still a lot of optimizations to do and I haven't arrange my pro
 
 In the next and the last week, I'm going to finish all of this and present a better animation and FXs.
 
+## Final submission Update
+
+The whole repository has been moved to [New Repository](https://github.com/ReV3nus/Better-Unity-Fracture).
+another blast repository is [here](https://github.com/ReV3nus/Unity-Blast).
+
+overall:
+fine. Some of the effects are out of my expectations, but some of my goals have not been fully implemented due to lack of time.
+Through this project, I learned a great deal about fragmentation and related issues. In particular, I gained new and exciting insights into the concept of particle systems.
 
 
