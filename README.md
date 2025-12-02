@@ -11,44 +11,98 @@ Start off by forking this repository. In your README, write a design doc to outl
 #### Introduction
 - What motivates your project?
 
+Convenient, fast texturing/stylization (since texturing in e.g. Blender isn't that good) 
+
 #### Goal
 - What do you intend to achieve with this project?
+
+2D (+ 3D?) to brushstroke engine
 
 #### Inspiration/reference:
 - You must have some form of reference material for your final project. Your reference may be a research paper, a blog post, some artwork, a video, another class at Penn, etc.  
 - Include in your design doc links to and images of your reference material.
 
+https://download.blender.org/archive/gallery/blender-splash-screens/blender-2-90/
+
+<img width="1004" height="502" alt="blender-2-90-picture" src="https://github.com/user-attachments/assets/85f3b1f9-e501-4647-9036-9003644c1ef1" />
+
+https://www.furaffinity.net/view/62291064/
+
+![495478413-a63eeb38-4575-4685-9c02-b2c9ece77e7e](https://github.com/user-attachments/assets/902f654d-a3af-48c0-867b-6ab5297a5bdf)
+
 #### Specification:
 - Outline the main features of your project.
+
+1. Import of a 2D image ->
+  1. Edge detection, outline generation
+  1. Color quantization or mimic a paint palette
+  1. Gaussian splat-style optimization
+  1. Brush dashing animation
+  2. Guidelines to dictate flows/dams
+1. Import of a 3D image ->
+  1. Similar but using curve placement in 3D space
+  1. (Maybe) porting of certain material properties to variable brushstroke colors
 
 #### Techniques:
 - What are the main technical/algorithmic tools you’ll be using? Give an overview, citing specific papers/articles.
 
+Gaussian splatting optimization https://repo-sam.inria.fr/fungraph/3d-gaussian-splatting/
+
 #### Design:
 - How will your program fit together? Make a simple free-body diagram illustrating the pieces.
 
+<img width="1230" height="738" alt="image" src="https://github.com/user-attachments/assets/e54ce621-9834-4693-a05c-85c101a71fa2" />
+
+
 #### Timeline:
 - Create a week-by-week set of milestones for each person in your group. Make sure you explicitly outline what each group member's duties will be.
+
+Milestone 1
+1. Brushstroke/curve taper generation
+2. Basic/small-scale optimization logic
+3. 2D image upload
+
+Milestone 2
+1. Larger-scale optimization (more brushstrokes)
+2. Larger-scale edge detection settings
+3. 3D scene upload
+
+Final
+1. Demo images/scenes
 
 Submit your Design doc as usual via pull request against this repository.
 ## Milestone 1: Implementation part 1 (due 11/12)
 Begin implementing your engine! Don't worry too much about polish or parameter tuning -- this week is about getting together the bulk of your generator implemented. By the end of the week, even if your visuals are crude, the majority of your generator's functionality should be done.
 
-Put all your code in your forked repository.
+Put all your code in your forked repository. - https://github.com/enamchae/brushsplat
 
 Submission: Add a new section to your README titled: Milestone #1, which should include
 - written description of progress on your project goals. If you haven't hit all your goals, what's giving you trouble?
 - Examples of your generators output so far
 We'll check your repository for updates. No need to create a new pull request.
+
+<img width="1064" height="802" alt="image" src="https://github.com/user-attachments/assets/b7c7d751-1494-4e73-8337-838ce500f877" />
+
+1. Brushstroke/curve taper generation - Implementation of Catmull-Rom curve with a variable radius and preloaded brush texture is done, not procedural for the time being
+1. Basic/small-scale optimization logic - Not implemented, short on time + involves implementation of multiple parts such as image difference, deciding where to place a brushstroke, gradient descent
+1. 2D image upload - Implemented but not integrated with brushstroke engine
+
 ## Milestone 2: Implementation part 2 (due 11/24)
 We're over halfway there! This week should be about fixing bugs and extending the core of your generator. Make sure by the end of this week _your generator works and is feature complete._ Any core engine features that don't make it in this week should be cut! Don't worry if you haven't managed to exactly hit your goals. We're more interested in seeing proof of your development effort than knowing your planned everything perfectly. 
 
-Put all your code in your forked repository.
+Put all your code in your forked repository. - https://github.com/enamchae/brushsplat
 
 Submission: Add a new section to your README titled: Milestone #3, which should include
 - written description of progress on your project goals. If you haven't hit all your goals, what did you have to cut and why? 
 - Detailed output from your generator, images, video, etc.
 We'll check your repository for updates. No need to create a new pull request.
+
+<img width="672" height="848" alt="image" src="https://github.com/user-attachments/assets/f210d496-e492-495e-b66f-1fe7d3630f34" />
+
+1. Brushstroke parameterization and gradient descent - Implemented with some hardcoded learning rates. Currently done one brushstroke at a time and on the CPU. Working on migrating to the GPU.
+2. Edge detection - Currently just done by tuning the learning strategy (e.g., spawning new brushstrokes where the old brushstrokes start/end).
+3. 3D scene - Dropping as per TA feedback, 2D is perfectly sufficient!
+4. Settings - Limiting scope as per instructor feedback, since just a few options are fine
 
 Come to class on the due date with a WORKING COPY of your project. We'll be spending time in class critiquing and reviewing your work so far.
 
@@ -61,6 +115,23 @@ Submission:
 - Update your README with two sections 
   - final results with images and a live demo if possible
   - post mortem: how did your project go overall? Did you accomplish your goals? Did you have to pivot?
+
+### Final result
+
+https://github.com/user-attachments/assets/3a394577-0e9c-4c99-83e0-4d83731ccfd9
+
+![](./1.png)
+
+![](./2.png)
+
+![](./3.png)
+
+![](./4.png)
+
+![](./5.png)
+
+### Postmortem
+1. Core of project (gradient descent optimization) finished by milestone 2. Spent quite a bit of time on certain features like porting to the GPU, edge detection, and contrast detection which didn't end up making it, including the milestone 1 work with the textured brushstroke. Added a lightness mode and color palette settings instead. 
 
 ## Topic Suggestions
 
