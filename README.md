@@ -1,4 +1,4 @@
-# Final Project: Boat Game!
+# Final Project: Big Boat Battle!
 
 ![ShipGameGif](https://github.com/user-attachments/assets/cb8ed2c0-471c-4ea6-bb82-ae26115a51bd)
 
