@@ -1,117 +1,72 @@
-# Final Project!
+# Replicate the Smoke Grenade in Counter-Strike 2 - Final Project
 
-This is it! The culmination of your procedural graphics experience this semester. For your final project, we'd like to give you the time and space to explore a topic of your choosing. You may choose any topic you please, so long as you vet the topic and scope with an instructor or TA. We've provided some suggestions below. The scope of your project should be roughly 1.5 homework assignments). To help structure your time, we're breaking down the project into 4 milestones:
+Using Unity 2022.3.62f3, URP 14.0.12
 
-## Project planning: Design Doc (due 11/5)
-Before submitting your first milestone, _you must get your project idea and scope approved by Rachel, Adam or a TA._
+## Showcase
 
-### Design Doc
-Start off by forking this repository. In your README, write a design doc to outline your project goals and implementation plan. It must include the following sections:
+- Environment Collision
 
-#### Introduction
-- What motivates your project?
+  ![Environment Collision](./imgs/Unity_fZfXEI1LSo.gif)
 
-#### Goal
-- What do you intend to achieve with this project?
+- Physics Interaction
 
-#### Inspiration/reference:
-- You must have some form of reference material for your final project. Your reference may be a research paper, a blog post, some artwork, a video, another class at Penn, etc.  
-- Include in your design doc links to and images of your reference material.
+![Physics Interaction](./imgs/PotPlayerMini64_8lXx9hqM2K.gif)
 
-#### Specification:
-- Outline the main features of your project.
+- Dynamic lighting & shadow
 
-#### Techniques:
-- What are the main technical/algorithmic tools you’ll be using? Give an overview, citing specific papers/articles.
+  ![Dynamic Lighting](./imgs/PotPlayerMini64_I8TSCuyy1G.gif)
 
-#### Design:
-- How will your program fit together? Make a simple free-body diagram illustrating the pieces.
+- Pipeline Integration (Transparent & Post processing friendly)
 
-#### Timeline:
-- Create a week-by-week set of milestones for each person in your group. Make sure you explicitly outline what each group member's duties will be.
+  ![Pipeline Integration](./imgs/Unity_HMVeBNmfhG.gif)
 
-Submit your Design doc as usual via pull request against this repository.
-## Milestone 1: Implementation part 1 (due 11/12)
-Begin implementing your engine! Don't worry too much about polish or parameter tuning -- this week is about getting together the bulk of your generator implemented. By the end of the week, even if your visuals are crude, the majority of your generator's functionality should be done.
+## Feature
 
-Put all your code in your forked repository.
+- **High Performance & Compatibility:** No scene voxelization or pre-computation required
+- **Environment Collision:** Smoke automatically fills spaces and adapts to geometry without leaking
+- **Dynamic Lighting:** Reacts to directional scene lighting and casts realistic shadows
+- **Physics Interaction:** Supports projectile penetration and dispersal, similar to *Counter-Strike 2*
+- **Fully Customizable:** Extensive parameter controls exposed directly via the Inspector
+- **Pipeline Integration:** Optimized rendering order ensures compatibility with transparency and post-processing effects
 
-Submission: Add a new section to your README titled: Milestone #1, which should include
-- written description of progress on your project goals. If you haven't hit all your goals, what's giving you trouble?
-- Examples of your generators output so far
-We'll check your repository for updates. No need to create a new pull request.
-## Milestone 2: Implementation part 2 (due 11/24)
-We're over halfway there! This week should be about fixing bugs and extending the core of your generator. Make sure by the end of this week _your generator works and is feature complete._ Any core engine features that don't make it in this week should be cut! Don't worry if you haven't managed to exactly hit your goals. We're more interested in seeing proof of your development effort than knowing your planned everything perfectly. 
 
-Put all your code in your forked repository.
 
-Submission: Add a new section to your README titled: Milestone #3, which should include
-- written description of progress on your project goals. If you haven't hit all your goals, what did you have to cut and why? 
-- Detailed output from your generator, images, video, etc.
-We'll check your repository for updates. No need to create a new pull request.
+# Proposal
 
-Come to class on the due date with a WORKING COPY of your project. We'll be spending time in class critiquing and reviewing your work so far.
 
-## Final submission (due 12/1)
-Time to polish! Spen this last week of your project using your generator to produce beautiful output. Add textures, tune parameters, play with colors, play with camera animation. Take the feedback from class critques and use it to take your project to the next level.
+![](./imgs/chrome_DuYKX3Tll0.gif)
 
-Submission:
-- Push all your code / files to your repository
-- Come to class ready to present your finished project
-- Update your README with two sections 
-  - final results with images and a live demo if possible
-  - post mortem: how did your project go overall? Did you accomplish your goals? Did you have to pivot?
+## Design Overview:
 
-## Topic Suggestions
+This project will implement a procedural responsive volume smoke system, replicating the behavior seen in *Counter-Strike 2*. The system will create dynamic, volumetric smoke that realistically fills spaces, interacts with the environment, and renders with high visual fidelity.
 
-### Create a generator in Houdini
+The implementation will be primarily based on the techniques demonstrated by [Acerola in "I Tried Recreating Counter Strike 2's Smoke Grenades"](https://www.youtube.com/watch?v=ryB8hT5TMSg).
 
-### A CLASSIC 4K DEMO
-- In the spirit of the demo scene, create an animation that fits into a 4k executable that runs in real-time. Feel free to take inspiration from the many existing demos. Focus on efficiency and elegance in your implementation.
-- Example: 
-  - [cdak by Quite & orange](https://www.youtube.com/watch?v=RCh3Q08HMfs&list=PLA5E2FF8E143DA58C)
+## Core Features:
+The implementation will include the following features:
+1. Vision Block: The smoke volume will be dense enough to block player vision.
+2. Space Filling: The smoke will originate from a point and expand to fill the available volume, conforming to level geometry.
+3. Dynamic Interaction: The smoke will react to game events:
+	- Bullets: Passing bullets will create temporary, see-through holes.
+	- Explosions: Explosive grenades will create a temporary pressure wave that pushes the smoke away.
 
-### A RE-IMPLEMENTATION
-- Take an academic paper or other pre-existing project and implement it, or a portion of it.
-- Examples:
-  - [2D Wavefunction Collapse Pokémon Town](https://gurtd.github.io/566-final-project/)
-  - [3D Wavefunction Collapse Dungeon Generator](https://github.com/whaoran0718/3dDungeonGeneration)
-  - [Reaction Diffusion](https://github.com/charlesliwang/Reaction-Diffusion)
-  - [WebGL Erosion](https://github.com/LanLou123/Webgl-Erosion)
-  - [Particle Waterfall](https://github.com/chloele33/particle-waterfall)
-  - [Voxelized Bread](https://github.com/ChiantiYZY/566-final)
+4. High-Fidelity Visuals: The smoke will be rendered with real-time lighting, self-shadowing, and detailed noise to create a realistic, non-uniform cloud [20:56], [21:15].
 
-### A FORGERY
-Taking inspiration from a particular natural phenomenon or distinctive set of visuals, implement a detailed, procedural recreation of that aesthetic. This includes modeling, texturing and object placement within your scene. Does not need to be real-time. Focus on detail and visual accuracy in your implementation.
-- Examples:
-  - [The Shrines](https://github.com/byumjin/The-Shrines)
-  - [Watercolor Shader](https://github.com/gracelgilbert/watercolor-stylization)
-  - [Sunset Beach](https://github.com/HanmingZhang/homework-final)
-  - [Sky Whales](https://github.com/WanruZhao/CIS566FinalProject)
-  - [Snail](https://www.shadertoy.com/view/ld3Gz2)
-  - [Journey](https://www.shadertoy.com/view/ldlcRf)
-  - [Big Hero 6 Wormhole](https://2.bp.blogspot.com/-R-6AN2cWjwg/VTyIzIQSQfI/AAAAAAAABLA/GC0yzzz4wHw/s1600/big-hero-6-disneyscreencaps.com-10092.jpg)
+5. Physical Dynamics: The smoke will exhibit physically-guided behavior, such as a slow downward drift over time
 
-### A GAME LEVEL
-- Like generations of game makers before us, create a game which generates an navigable environment (eg. a roguelike dungeon, platforms) and some sort of goal or conflict (eg. enemy agents to avoid or items to collect). Aim to create an experience that will challenge players and vary noticeably in different playthroughs, whether that means procedural dungeon generation, careful resource management or an interesting AI model. Focus on designing a system that is capable of generating complex challenges and goals.
-- Examples:
-  - [Rhythm-based Mario Platformer](https://github.com/sgalban/platformer-gen-2D)
-  - [Pokémon Ice Puzzle Generator](https://github.com/jwang5675/Ice-Puzzle-Generator)
-  - [Abstract Exploratory Game](https://github.com/MauKMu/procedural-final-project)
-  - [Tiny Wings](https://github.com/irovira/TinyWings)
-  - Spore
-  - Dwarf Fortress
-  - Minecraft
-  - Rogue
+## The Plan
+The system is broken into three main components: static scene processing, real-time simulation, and real-time rendering.
 
-### AN ANIMATED ENVIRONMENT / MUSIC VISUALIZER
-- Create an environment full of interactive procedural animation. The goal of this project is to create an environment that feels responsive and alive. Whether or not animations are musically-driven, sound should be an important component. Focus on user interactions, motion design and experimental interfaces.
-- Examples:
-  - [The Darkside](https://github.com/morganherrmann/thedarkside)
-  - [Music Visualizer](https://yuruwang.github.io/MusicVisualizer/)
-  - [Abstract Mesh Animation](https://github.com/mgriley/cis566_finalproj)
-  - [Panoramical](https://www.youtube.com/watch?v=gBTTMNFXHTk)
-  - [Bound](https://www.youtube.com/watch?v=aE37l6RvF-c)
+### Scene Voxelization (Milestone 1)
 
-### YOUR OWN PROPOSAL
-- You are of course welcome to propose your own topic . Regardless of what you choose, you and your team must research your topic and relevant techniques and come up with a detailed plan of execution. You will meet with some subset of the procedural staff before starting implementation for approval.
+The static level geometry will be backed into a 3D voxel grid. It will output a 3D texture or compute buffer where each cell stores a binary value (e.g., `1` for solid, `0` for empty space). This grid defines the boundaries for the smoke simulation.
+
+### Smoke Simulation & Rendering Ⅰ (Milestone 2)
+
+ A **"Limited Flood Fill"** algorithm will be used to handle the smoke's expansion and dynamics. When a grenade detonates, its origin voxel is "seeded" with a maximum energy value. In each simulation step, "energy" propagates to adjacent, empty (non-static) voxels. The new voxel's energy is set to `max(neighbor_energy) - 1`. 
+
+A ray will be marched from the camera through the scene. At each step, the shader will sample the smoke density from the simulation grid. Density is integrated according to **Beer's Law** to calculate light absorption.  To calculate lighting, a second, cheaper ray march is performed from the current sample point towards the sun (light source). This determines how much light reaches that point, creating self-shadowing.
+
+### Smoke Rendering Ⅱ & Interaction (Final Submission)
+
+Some 3D noise is sampled during the ray march. The noise is combined with the energy value from the flood fill. Density will fall off near the "edge" (where energy is low), using the noise to create detailed, wispy edges. A list of active holes (position, direction, timer) is maintained on the CPU and sent to the GPU. An easing function expands the hole and then slowly shrinks it. If the sample point is inside a hole's SDF, density is set to 0.
