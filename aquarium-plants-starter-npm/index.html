@@ -1,0 +1,742 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Virtual Aquarium (WebGL2)</title>
+    <meta name="description" content="An interactive WebGL2 virtual aquarium with procedural plants, coral reefs, animated fish, and customizable decorations." />
+    
+    <!-- Open Graph / Facebook -->
+    <meta property="og:type" content="website" />
+    <meta property="og:title" content="Virtual Aquarium (WebGL2)" />
+    <meta property="og:description" content="An interactive WebGL2 virtual aquarium with procedural plants, coral reefs, animated fish, and customizable decorations." />
+    <meta property="og:image" content="https://i.imgur.com/3UsVf24.png" />
+    <meta property="og:url" content="https://virtual-aquarium-5660.vercel.app/" />
+    
+    <!-- Twitter -->
+    <meta name="twitter:card" content="summary_large_image" />
+    <meta name="twitter:title" content="Virtual Aquarium (WebGL2)" />
+    <meta name="twitter:description" content="An interactive WebGL2 virtual aquarium with procedural plants, coral reefs, animated fish, and customizable decorations." />
+    <meta name="twitter:image" content="https://i.imgur.com/3UsVf24.png" />
+    
+    <link rel="icon" href="data:image/svg+xml,<svg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 100 100%22><text y=%22.9em%22 font-size=%2290%22>🐠</text></svg>">
+    <style>
+      html,
+      body {
+        height: 100%;
+        margin: 0;
+        background: #051424;
+        color: #d9f1ff;
+        font-family: system-ui, sans-serif;
+        overflow: hidden;
+      }
+      #wrap {
+        display: flex;
+        height: 100%;
+        position: relative;
+      }
+      canvas {
+        display: block;
+        width: 100%;
+        height: 100%;
+      }
+      
+      /* Icon sidebar */
+      #iconSidebar {
+        position: fixed;
+        left: 0;
+        top: 0;
+        height: 100%;
+        width: 60px;
+        background: #0a1f35;
+        border-right: 1px solid rgba(255, 255, 255, 0.1);
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        padding: 12px 0;
+        gap: 8px;
+        z-index: 100;
+        transition: opacity 0.3s ease;
+      }
+      
+      .github-btn {
+        margin-top: auto;
+        margin-bottom: 16px;
+        width: 44px;
+        height: 44px;
+        background: #24292e;
+        border: 1px solid rgba(255, 255, 255, 0.15);
+        border-radius: 8px;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        font-size: 24px;
+        transition: all 0.2s;
+        text-decoration: none;
+        cursor: pointer;
+      }
+      
+      .github-btn:hover {
+        background: #2f363d;
+        transform: translateX(2px);
+        box-shadow: 0 0 8px rgba(100, 200, 255, 0.3);
+      }
+      
+      .github-btn:active {
+        transform: translateX(1px) scale(0.95);
+      }
+      
+      .icon-btn {
+        width: 44px;
+        height: 44px;
+        background: #103657;
+        border: 1px solid rgba(255, 255, 255, 0.15);
+        border-radius: 8px;
+        cursor: pointer;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        font-size: 24px;
+        transition: all 0.2s;
+        position: relative;
+      }
+      
+      .icon-btn:hover {
+        background: #1a4a70;
+        transform: translateX(2px);
+      }
+      
+      .icon-btn.active {
+        background: #2a5a80;
+        border-color: rgba(255, 255, 255, 0.3);
+        box-shadow: 0 0 8px rgba(100, 200, 255, 0.3);
+      }
+      
+      .icon-btn:active {
+        transform: translateX(1px) scale(0.95);
+      }
+      
+      /* Expandable panel */
+      #controlPanel {
+        position: fixed;
+        left: 60px;
+        top: 0;
+        height: 100%;
+        width: 300px;
+        background: #0a233b;
+        border-right: 1px solid rgba(255, 255, 255, 0.1);
+        transform: translateX(-100%);
+        transition: transform 0.3s ease, opacity 0.3s ease;
+        overflow-y: auto;
+        z-index: 99;
+        padding: 16px;
+        box-shadow: 4px 0 12px rgba(0, 0, 0, 0.3);
+      }
+      
+      #controlPanel.open {
+        transform: translateX(0);
+      }
+      
+      .control-section {
+        display: none;
+      }
+      
+      .control-section.active {
+        display: block;
+        margin-bottom: 32px;
+      }
+      
+      h1 {
+        font-size: 16px;
+        margin: 0 0 12px;
+      }
+      
+      h2 {
+        font-size: 14px;
+        margin: 16px 0 8px;
+        opacity: 0.9;
+      }
+      
+      .stat {
+        font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+        font-size: 12px;
+        margin-bottom: 12px;
+      }
+      
+      label {
+        display: block;
+        margin: 10px 0 4px;
+        font-size: 12px;
+        opacity: 0.9;
+      }
+      
+      input[type="range"] {
+        width: 100%;
+      }
+      
+      input[type="checkbox"] {
+        margin-right: 6px;
+      }
+      
+      .btn {
+        margin-top: 10px;
+        padding: 8px 12px;
+        background: #103657;
+        color: #d9f1ff;
+        border: 1px solid rgba(255, 255, 255, 0.15);
+        border-radius: 8px;
+        cursor: pointer;
+        width: 100%;
+        font-size: 12px;
+        transition: background 0.2s;
+      }
+      
+      .btn:hover {
+        background: #1a4a70;
+      }
+      
+      .btn:active {
+        transform: translateY(1px);
+      }
+      
+      hr {
+        opacity: 0.15;
+        margin: 16px 0;
+      }
+      
+      /* Scrollbar styling */
+      #controlPanel::-webkit-scrollbar {
+        width: 8px;
+      }
+      
+      #controlPanel::-webkit-scrollbar-track {
+        background: rgba(0, 0, 0, 0.2);
+      }
+      
+      #controlPanel::-webkit-scrollbar-thumb {
+        background: rgba(255, 255, 255, 0.2);
+        border-radius: 4px;
+      }
+      
+      #controlPanel::-webkit-scrollbar-thumb:hover {
+        background: rgba(255, 255, 255, 0.3);
+      }
+
+      /* Close button, shown on mobile only */
+      .panel-close-wrap {
+        display: none;
+        position: sticky;
+        top: 0;
+        height: 0;
+        justify-content: flex-end;
+        z-index: 2;
+      }
+
+      .panel-close {
+        width: 32px;
+        height: 32px;
+        margin: -8px -8px 0 0;
+        padding: 0;
+        background: rgba(255, 255, 255, 0.08);
+        color: rgba(217, 241, 255, 0.7);
+        border: 1px solid rgba(255, 255, 255, 0.15);
+        border-radius: 50%;
+        font-size: 18px;
+        line-height: 1;
+        cursor: pointer;
+      }
+
+      @media (max-width: 768px) {
+        .panel-close-wrap {
+          display: flex;
+        }
+
+        /* Menu fades almost fully out while a control is in use */
+        body.menu-peek #controlPanel,
+        body.menu-peek #iconSidebar {
+          opacity: 0.1;
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <div id="wrap">
+      <canvas id="gl"></canvas>
+      
+      <!-- Icon Sidebar -->
+      <div id="iconSidebar">
+        <div class="icon-btn" data-section="general" title="General">⚙️</div>
+        
+        <div class="icon-btn" data-section="fish" title="Goldfish">🐠</div>
+        
+        <div class="icon-btn" data-section="grass" title="Grass">🌿</div>
+        
+        <div class="icon-btn" data-section="egeria" title="Egeria">🪴</div>
+        
+        <div class="icon-btn" data-section="barclaya" title="Barclaya">🍃</div>
+        
+        <div class="icon-btn" data-section="coral" title="Coral Reef">🪸</div>
+        
+        <div class="icon-btn" data-section="driftwood" title="Driftwood">🪵</div>
+        
+        <div class="icon-btn" data-section="boulders" title="Boulders">🪨</div>
+        
+        <div class="icon-btn" data-section="fishhouse" title="Fish House">🍍</div>
+        
+        <div class="icon-btn" data-section="chest" title="Treasure Chest">💎</div>
+        
+        <div class="icon-btn" data-section="shells" title="Shells">🐚</div>
+        
+        <div class="icon-btn" data-section="floor" title="Tank Floor">⬛</div>
+        
+        <!-- GitHub Link -->
+        <a href="https://github.com/swimgirlnv/final-project" target="_blank" rel="noopener noreferrer" class="github-btn" title="View on GitHub">
+          <svg width="24" height="24" viewBox="0 0 24 24" fill="white" xmlns="http://www.w3.org/2000/svg">
+            <path d="M12 0C5.37 0 0 5.37 0 12c0 5.31 3.435 9.795 8.205 11.385.6.105.825-.255.825-.57 0-.285-.015-1.23-.015-2.235-3.015.555-3.795-.735-4.035-1.41-.135-.345-.72-1.41-1.23-1.695-.42-.225-1.02-.78-.015-.795.945-.015 1.62.87 1.845 1.23 1.08 1.815 2.805 1.305 3.495.99.105-.78.42-1.305.765-1.605-2.67-.3-5.46-1.335-5.46-5.925 0-1.305.465-2.385 1.23-3.225-.12-.3-.54-1.53.12-3.18 0 0 1.005-.315 3.3 1.23.96-.27 1.98-.405 3-.405s2.04.135 3 .405c2.295-1.56 3.3-1.23 3.3-1.23.66 1.65.24 2.88.12 3.18.765.84 1.23 1.905 1.23 3.225 0 4.605-2.805 5.625-5.475 5.925.435.375.81 1.095.81 2.22 0 1.605-.015 2.895-.015 3.3 0 .315.225.69.825.57A12.02 12.02 0 0024 12c0-6.63-5.37-12-12-12z"/>
+          </svg>
+        </a>
+      </div>
+      
+      <!-- Control Panel -->
+      <div id="controlPanel">
+        <div class="panel-close-wrap">
+          <button class="panel-close" id="panelClose" title="Close" aria-label="Close menu">✕</button>
+        </div>
+
+        <!-- General Controls -->
+        <div class="control-section" id="section-general">
+          <h1>General Controls</h1>
+          <button class="btn" id="resetCam">Reset Camera</button>
+          <div class="stat">FPS: <span id="fps">–</span></div>
+          
+          <h2>Visibility</h2>
+          <label><input id="showGrass" type="checkbox" checked /> Show grass</label>
+          <label><input id="showEgeria" type="checkbox" checked /> Show egeria</label>
+          <label><input id="showBarclaya" type="checkbox" checked /> Show barclaya</label>
+          <label><input id="showCoral" type="checkbox" checked /> Show coral reef</label>
+          <label><input id="showWood" type="checkbox" checked /> Show driftwood</label>
+          <label><input id="showBoulders" type="checkbox" checked /> Show boulders</label>
+          <label><input id="showFishHouse" type="checkbox" checked /> Show fish house</label>
+          <label><input id="showChest" type="checkbox" checked /> Show treasure chest</label>
+          <label><input id="showShells" type="checkbox" checked /> Show shells</label>
+          <label><input id="showCrab" type="checkbox" checked /> Show crab</label>
+          
+          <h2>Special Effects</h2>
+          <label><input id="discoMode" type="checkbox" /> 🪩 Disco Mode</label>
+          
+          <button class="btn" id="regenerate">Regenerate All</button>
+          
+          <h2>Tank Size</h2>
+          <label>Tank Size</label>
+          <input id="tankSize" type="range" min="25.0" max="100.0" step="0.01" value="50.0" />
+
+          <label>Tank Height</label>
+          <input id="tankHeight" type="range" min="0.9" max="3.6" step="0.01" value="1.8" />
+        </div>
+        
+        <!-- Fish Controls -->
+        <div class="control-section" id="section-fish">
+          <h1>🐠 Goldfish</h1>
+
+          <label>Inspect Fish</label>
+          <input type="checkbox" id="viewModeToggle">
+
+          <button class="btn" id="dropFoodBtn">Drop Food</button>
+
+          <label>Number of fish</label>
+          <input id="fishCount" type="range" min="0" max="25" step="1" value="15" />
+
+          <label>Color Seed (Hue)</label>
+          <input id="fishColor" type="range" min="0.0" max="1.0" step="0.01" value="0.0" />
+
+          <label>Color Saturation</label>
+          <input id="fishSaturation" type="range" min="0.0" max="1.5" step="0.01" value="1.0" />
+
+          <label>Color Value</label>
+          <input id="fishValue" type="range" min="0.2" max="1.5" step="0.01" value="1.0" />
+
+          <label>Secondary Hue</label>
+          <input id="fishSecondaryHue" type="range" min="0.0" max="1.0" step="0.01" value="0.0" />
+
+          <label>Pattern Noise</label>
+          <input id="fishNoise" type="range" min="0.0" max="1.0" step="0.01" value="1.0" />
+          
+          <label>Max Speed</label>
+          <input id="fishSpeed" type="range" min="0.05" max="2.0" step="0.05" value="1.0" />
+
+          <h2>Body Characteristics</h2>
+          <label>Body Length</label>
+          <input id="bodyLength" type="range" min="0.3" max="2.0" step="0.05" value="1.35" />
+          
+          <label>Body Height</label>
+          <input id="bodyHeight" type="range" min="0.1" max="1.5" step="0.05" value="0.6" />
+          
+          <label>Body Width</label>
+          <input id="bodyWidth" type="range" min="0.2" max="2.0" step="0.05" value="0.7" />
+          
+          <label>Arch</label>
+          <input id="arch" type="range" min="-0.5" max="0.5" step="0.05" value="0.0" />
+          
+          <h2>Head Characteristics</h2>
+          <label>Head Size</label>
+          <input id="headSize" type="range" min="0.1" max="1.5" step="0.05" value="0.4" />
+          
+          <label>Mouth Tilt</label>
+          <input id="mouthTilt" type="range" min="-0.5" max="0.5" step="0.05" value="0.0" />
+          
+          <label>Eye Size</label>
+          <input id="eyeSize" type="range" min="0.1" max="2.0" step="0.05" value="1.0" />
+          
+          <h2>Caudal Fin (Tail)</h2>
+          <label>Caudal Length</label>
+          <input id="caudalLength" type="range" min="0.2" max="2.3" step="0.1" value="0.75" />
+          
+          <label>Caudal Width</label>
+          <input id="caudalWidth" type="range" min="0.2" max="1.3" step="0.05" value="0.8" />
+          
+          <label>Caudal Curve</label>
+          <input id="caudalCurve" type="range" min="0.0" max="4.0" step="0.05" value="1.0" />
+          
+          <h2>Dorsal Fin (Top)</h2>
+          <label>Dorsal Length</label>
+          <input id="dorsalLength" type="range" min="0.15" max="1.0" step="0.05" value="0.4" />
+          
+          <label>Dorsal Width</label>
+          <input id="dorsalWidth" type="range" min="0.1" max="2.0" step="0.05" value="0.35" />
+          
+          <label>Dorsal Shift</label>
+          <input id="dorsalShift" type="range" min="0.0" max="0.85" step="0.01" value="0.49" />
+          
+          <h2>Pelvic Fins (Bottom)</h2>
+          <label>Pelvic Length</label>
+          <input id="pelvicLength" type="range" min="0.1" max="2.0" step="0.05" value="0.45" />
+          
+          <label>Pelvic Width</label>
+          <input id="pelvicWidth" type="range" min="0.1" max="2.0" step="0.05" value="1.0" />
+          
+          <label>Pelvic Shift</label>
+          <input id="pelvicShift" type="range" min="0.4" max="0.85" step="0.05" value="0.55" />
+          
+          <label>Pelvic Angle</label>
+          <input id="pelvicAngle" type="range" min="-1.0" max="1.0" step="0.05" value="-0.5" />
+          
+          <h2>Pectoral Fins (Side)</h2>
+          <label>Pectoral Length</label>
+          <input id="pectoralLength" type="range" min="0.1" max="2.0" step="0.05" value="0.38" />
+          
+          <label>Pectoral Width</label>
+          <input id="pectoralWidth" type="range" min="0.1" max="2.0" step="0.05" value="1.05" />
+          
+          <label>Pectoral Shift</label>
+          <input id="pectoralShift" type="range" min="0.0" max="0.4" step="0.05" value="0.2" />
+          
+          <label>Pectoral Angle</label>
+          <input id="pectoralAngle" type="range" min="-1.0" max="1.0" step="0.05" value="-0.35" />
+          
+          <h2>Anal Fin (Bottom Rear)</h2>
+          <label>Anal Fin Length</label>
+          <input id="afinLength" type="range" min="0.05" max="0.6" step="0.01" value="0.2" />
+          
+          <label>Anal Fin Width</label>
+          <input id="afinWidth" type="range" min="0.01" max="0.35" step="0.01" value="0.1" />
+          
+          <label>Anal Fin Shift</label>
+          <input id="afinShift" type="range" min="0.35" max="0.7" step="0.01" value="0.68" />
+        </div>
+        
+        <!-- Grass Controls -->
+        <div class="control-section" id="section-grass">
+          <h1>🌿 Grass</h1>
+          
+          <label>Blade count: <span id="plantCountLabel">200</span></label>
+          <input id="plantCount" type="range" min="10" max="600" value="200" />
+          
+          <label>Tip flexibility</label>
+          <input id="flex" type="range" min="0.2" max="3.0" step="0.01" value="1.4" />
+          
+          <label>Blade height (avg)</label>
+          <input id="height" type="range" min="0.05" max="0.25" step="0.01" value="0.15" />
+          
+          <button class="btn" id="scatter">Regenerate Grass</button>
+        </div>
+        
+        <!-- Egeria Controls -->
+        <div class="control-section" id="section-egeria">
+          <h1>🪴 Egeria Densa</h1>
+          
+          <label>Stem count: <span id="egeriaCountLabel">120</span></label>
+          <input id="egeriaCount" type="range" min="20" max="400" value="120" />
+          
+          <label>Leaf width (scale)</label>
+          <input id="egeriaLeafWidth" type="range" min="0.6" max="2.0" step="0.01" value="1.00" />
+          
+          <label>Stem nodes: <span id="egeriaNodesLabel">12</span></label>
+          <input id="egeriaNodes" type="range" min="8" max="20" value="12" />
+          
+          <label>Branch chance</label>
+          <input id="egeriaBranch" type="range" min="0" max="0.25" step="0.005" value="0.10" />
+        </div>
+        
+        <!-- Barclaya Controls -->
+        <div class="control-section" id="section-barclaya">
+          <h1>🍃 Barclaya</h1>
+          <p style="font-size: 12px; opacity: 0.8; margin: 8px 0;">Red-brown aquatic plant with large leaves</p>
+          
+          <label>Plant Count: <span id="barclayaCountLabel">18</span></label>
+          <input id="barclayaCount" type="range" min="5" max="40" step="1" value="18" />
+          
+          <label>Min Leaves per Rosette: <span id="barclayaMinLeavesLabel">5</span></label>
+          <input id="barclayaMinLeaves" type="range" min="3" max="10" step="1" value="5" />
+          
+          <label>Max Leaves per Rosette: <span id="barclayaMaxLeavesLabel">11</span></label>
+          <input id="barclayaMaxLeaves" type="range" min="6" max="20" step="1" value="11" />
+          
+          <label>Red Leaf Probability</label>
+          <input id="barclayaRedProb" type="range" min="0" max="1" step="0.05" value="0.35" />
+          
+          <label>Edge Ripple Frequency: <span id="barclayaUndulFreqLabel">22</span></label>
+          <input id="barclayaUndulFreq" type="range" min="10" max="40" step="1" value="22" />
+          
+          <button class="btn" id="barclayaRegenerate">Regenerate Barclaya</button>
+        </div>
+        
+        <!-- Coral Reef Controls -->
+        <div class="control-section" id="section-coral">
+          <h1>🪸 Coral Reef</h1>
+          
+          <h2>Lumpy Coral Heads</h2>
+          <label>Coral Head Count: <span id="coralCountLabel"></span></label>
+          <input id="coralCount" type="range" min="5" max="50" value="22" />
+          
+          <label>Min Radius</label>
+          <input id="coralMinRadius" type="range" min="0.05" max="0.25" step="0.01" value="0.12" />
+          
+          <label>Max Radius</label>
+          <input id="coralMaxRadius" type="range" min="0.15" max="0.5" step="0.01" value="0.28" />
+          
+          <h2>Fan Coral</h2>
+          <label>Fan Count: <span id="fanCountLabel"></span></label>
+          <input id="fanCount" type="range" min="3" max="20" value="10" />
+          
+          <h2>Staghorn Coral</h2>
+          <label>Colonies: <span id="staghornColoniesLabel">6</span></label>
+          <input id="staghornColonies" type="range" min="2" max="12" value="6" />
+          
+          <label>Branches per Colony: <span id="staghornBranchesLabel">10</span></label>
+          <input id="staghornBranches" type="range" min="5" max="20" value="10" />
+          
+          <button class="btn" id="coralRegenerate">Regenerate All Coral</button>
+        </div>
+        
+        <!-- Driftwood Controls -->
+        <div class="control-section" id="section-driftwood">
+          <h1>🪵 Driftwood</h1>
+          
+          <label>Pieces: <span id="woodPiecesLabel">3</span></label>
+          <input id="woodPieces" type="range" min="1" max="6" value="3" />
+          
+          <label>Branches per piece: <span id="woodBranchesLabel">3</span></label>
+          <input id="woodBranches" type="range" min="1" max="8" value="3" />
+          
+          <label>Gnarliness</label>
+          <input id="woodGnarl" type="range" min="0" max="1" step="0.01" value="0.55" />
+          
+          <label>Twist</label>
+          <input id="woodTwist" type="range" min="0" max="1" step="0.01" value="0.55" />
+          
+          <label>Detail</label>
+          <input id="woodDetail" type="range" min="0" max="1" step="0.01" value="0.6" />
+          
+          <label>Grain frequency</label>
+          <input id="woodGrain" type="range" min="10" max="60" step="1" value="28" />
+          
+          <label>Grain contrast</label>
+          <input id="woodGrainMix" type="range" min="0" max="1" step="0.01" value="0.45" />
+          
+          <label>Color warmth</label>
+          <input id="woodWarm" type="range" min="0" max="1" step="0.01" value="0.65" />
+        </div>
+        
+        <!-- Boulder Controls -->
+        <div class="control-section" id="section-boulders">
+          <h1>🪨 Boulders</h1>
+          
+          <label>Boulder count: <span id="boulderCountLabel"></span></label>
+          <input id="boulderCount" type="range" min="0" max="24" value="6" />
+          
+          <button class="btn" id="boulderRegenerate">Regenerate Boulders</button>
+        </div>
+        
+        <!-- Fish House Controls -->
+        <div class="control-section" id="section-fishhouse">
+          <h1>🍍 Fish House</h1>
+          <p style="font-size: 12px; opacity: 0.8; margin: 8px 0;">Pineapple-shaped shelter for fish</p>
+          
+          <h2>Body Shape</h2>
+          <label>Height</label>
+          <input id="fishHouseHeight" type="range" min="0.3" max="1.2" step="0.05" value="0.65" />
+          
+          <label>Base Radius</label>
+          <input id="fishHouseRadius" type="range" min="0.1" max="0.5" step="0.02" value="0.24" />
+          
+          <label>Bulge (Middle Width)</label>
+          <input id="fishHouseBulge" type="range" min="0.0" max="1.0" step="0.05" value="0.55" />
+          
+          <label>Detail (Stacks): <span id="fishHouseStacksLabel">20</span></label>
+          <input id="fishHouseStacks" type="range" min="10" max="40" step="2" value="20" />
+          
+          <h2>Crown Leaves</h2>
+          <label>Leaf Count: <span id="fishHouseLeafCountLabel">12</span></label>
+          <input id="fishHouseLeafCount" type="range" min="6" max="24" step="1" value="12" />
+          
+          <label>Leaf Length</label>
+          <input id="fishHouseLeafLength" type="range" min="0.2" max="0.8" step="0.05" value="0.4" />
+          
+          <button class="btn" id="fishHouseRegenerate">Regenerate Fish House</button>
+        </div>
+        
+        <!-- Treasure Chest Controls -->
+        <div class="control-section" id="section-chest">
+          <h1>💎 Treasure Chest</h1>
+          <p style="font-size: 12px; opacity: 0.8; margin: 8px 0;">Animated treasure chest that spawns bubbles</p>
+          
+          <label>Bubbles per Opening: <span id="chestBubblesLabel">7</span></label>
+          <input id="chestBubbles" type="range" min="0" max="30" step="1" value="7" />
+          
+          <label>Rotation: <span id="chestRotationLabel">0</span>°</label>
+          <input id="chestRotation" type="range" min="0" max="360" step="1" value="0" />
+          
+          <label>Treasure Amount</label>
+          <input id="chestTreasure" type="range" min="0" max="1" step="0.01" value="0.5" />
+          
+          <button class="btn" id="chestRegenerate">Regenerate Position</button>
+        </div>
+        
+        <!-- Shells Controls -->
+        <div class="control-section" id="section-shells">
+          <h1>🐚 Shells</h1>
+          <p style="font-size: 12px; opacity: 0.8; margin: 8px 0;">Decorative seashells scattered on the tank floor</p>
+          
+          <label>Scallop Shells: <span id="scallopsCountLabel">3</span></label>
+          <input id="scallopsCount" type="range" min="0" max="8" step="1" value="3" />
+          
+          <label>Auger Shells: <span id="augersCountLabel">1</span></label>
+          <input id="augersCount" type="range" min="0" max="4" step="1" value="1" />
+          
+          <label>Moon Shells: <span id="moonsCountLabel">1</span></label>
+          <input id="moonsCount" type="range" min="0" max="4" step="1" value="1" />
+          
+          <label>Distribution Spread</label>
+          <input id="shellsSpread" type="range" min="0.2" max="0.8" step="0.05" value="0.55" />
+          
+          <button class="btn" id="shellsRegenerate">Regenerate Shells</button>
+        </div>
+        
+        <!-- Floor Controls -->
+        <div class="control-section" id="section-floor">
+          <h1>⬛ Tank Floor</h1>
+          
+          <label>Sand ↔ Gravel</label>
+          <input id="floorGravelMix" type="range" min="0" max="1" step="0.01" value="0" />
+          
+          <label>Height amplitude</label>
+          <input id="floorAmp" type="range" min="0" max="0.5" step="0.005" value="0.18" />
+          
+          <label>Pebble density</label>
+          <input id="floorGravelScale" type="range" min="2" max="20" step="0.5" value="7" />
+          
+          <label>Pebble bump</label>
+          <input id="floorGravelBump" type="range" min="0" max="0.06" step="0.002" value="0.02" />
+          
+          <h2>Palette</h2>
+          <label><input type="radio" name="floorPalette" id="floorPalSand" checked> Sand</label>
+          <label><input type="radio" name="floorPalette" id="floorPalGrey"> Grey gravel</label>
+          <label><input type="radio" name="floorPalette" id="floorPalRainbow"> Rainbow gravel</label>
+        </div>
+      </div>
+    </div>
+    
+    <script>
+      // Icon sidebar toggle functionality
+      const iconButtons = document.querySelectorAll('.icon-btn');
+      const controlPanel = document.getElementById('controlPanel');
+      let currentSection = null;
+      
+      iconButtons.forEach(btn => {
+        btn.addEventListener('click', () => {
+          const section = btn.dataset.section;
+          
+          // If clicking the same section, close the panel
+          if (currentSection === section && controlPanel.classList.contains('open')) {
+            controlPanel.classList.remove('open');
+            btn.classList.remove('active');
+            iconButtons.forEach(b => b.classList.remove('active'));
+            currentSection = null;
+            return;
+          }
+          
+          // Hide all sections
+          document.querySelectorAll('.control-section').forEach(s => {
+            s.classList.remove('active');
+          });
+          
+          // Show selected section
+          document.getElementById(`section-${section}`).classList.add('active');
+          
+          // Update active states
+          iconButtons.forEach(b => b.classList.remove('active'));
+          btn.classList.add('active');
+          
+          // Open panel
+          controlPanel.classList.add('open');
+          currentSection = section;
+        });
+      });
+
+      // Close button
+      document.getElementById('panelClose').addEventListener('click', () => {
+        controlPanel.classList.remove('open');
+        iconButtons.forEach(b => b.classList.remove('active'));
+        currentSection = null;
+      });
+
+      // On mobile, fade the menu while a control is held or just changed so the tank shows through
+      const mobileQuery = window.matchMedia('(max-width: 768px)');
+      const PEEK_HOLD_MS = 600;
+      let peekTimer = null;
+      let pointerHeld = false;
+
+      function showMenu() {
+        clearTimeout(peekTimer);
+        peekTimer = setTimeout(() => {
+          if (!pointerHeld) document.body.classList.remove('menu-peek');
+        }, PEEK_HOLD_MS);
+      }
+
+      function peekMenu() {
+        if (!mobileQuery.matches) return;
+        document.body.classList.add('menu-peek');
+        showMenu();
+      }
+
+      controlPanel.addEventListener('pointerdown', (e) => {
+        if (e.target.matches('input[type="range"]')) {
+          pointerHeld = true;
+          peekMenu();
+        }
+      });
+      controlPanel.addEventListener('input', peekMenu);
+      controlPanel.addEventListener('change', peekMenu);
+
+      ['pointerup', 'pointercancel', 'touchend', 'touchcancel'].forEach(type =>
+        window.addEventListener(type, () => {
+          if (!pointerHeld) return;
+          pointerHeld = false;
+          showMenu();
+        })
+      );
+    </script>
+    
+    <script type="module" src="./src/main.js"></script>
+  </body>
+</html>
